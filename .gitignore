@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local data and secrets — this service stores sensitive plaintext data.
+*.db
+*.db-wal
+*.db-shm
+.env
+config.local.yaml
+*.pcap
+*.pcapng

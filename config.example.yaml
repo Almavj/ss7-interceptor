@@ -1,0 +1,171 @@
+# Production Configuration for SS7/SIGTRAN SMS Interception Platform
+# Copy to config.yaml and customize for your environment.
+# All values can be overridden via environment variables using double-underscore delimiter:
+# e.g., SERVER__API_HOST=0.0.0.0 or M3UA__LOCAL_POINT_CODE=12345
+
+server:
+  api_host: "0.0.0.0"              # Bind address (use 127.0.0.1 for local only)
+  api_port: 8080
+  api_key: ""                      # Auto-generated if empty (check logs on startup)
+  require_api_key: true            # Require authentication for all endpoints
+  raw_tcp_enabled: false           # Legacy length-prefixed SCCP-over-TCP (lab only)
+  raw_tcp_host: "127.0.0.1"
+  raw_tcp_port: 2905
+  push_rate_limit_seconds: 2.0     # Rate limit for /push endpoint
+  tls_enabled: false               # Enable HTTPS
+  tls_cert: "/etc/ss7-interceptor/tls/server.crt"
+  tls_key: "/etc/ss7-interceptor/tls/server.key"
+  tls_ca: "/etc/ss7-interceptor/tls/ca.crt"
+  mTLS_enabled: false              # Enable mutual TLS (requires tls_ca)
+  cors_origins: ["*"]              # CORS allowed origins
+  request_timeout: 30.0
+  max_request_size: 10485760       # 10MB
+
+# SIGTRAN/M3UA Configuration
+m3ua:
+  enabled: true
+  mode: "client"                   # "client" (initiates ASPUP) or "server" (waits for ASPUP)
+  local_endpoints:                 # Local SCTP endpoints (multi-homing support)
+    - ip: "0.0.0.0"
+      port: 2905
+      weight: 1
+  remote_endpoints:                # Remote SCTP endpoints (STP/SG)
+    - ip: "10.0.0.1"
+      port: 2905
+      weight: 1
+  local_point_code: 12345          # ASSIGNED BY YOUR PROVIDER (24-bit)
+  remote_point_code: 1234          # ASSIGNED BY YOUR PROVIDER (24-bit)
+  routing_contexts:                # M3UA routing contexts (one per SSN/DPC)
+    - 100
+    - 101
+  network_indicator: 2             # 0=international, 1=spare, 2=national, 3=spare
+  network_appearance: 2            # Network appearance for multi-tenant
+  asp_id: "PROD-ASP-01"            # ASP Identifier
+  heartbeat_interval: 5            # Heartbeat interval (seconds)
+  heartbeat_timeout: 15            # Heartbeat timeout (seconds)
+  traffic_mode: 2                  # 1=override, 2=loadshare, 3=broadcast
+  reconnect_delay: 5.0             # Initial reconnect delay (seconds)
+  reconnect_max_delay: 60.0        # Max reconnect delay (seconds)
+  reconnect_max_attempts: 0        # 0 = retry forever
+  sctp_ostreams: 16                # SCTP outbound streams
+  sctp_istreams: 16                # SCTP inbound streams
+  sctp_rcvbuf: 4194304             # SCTP receive buffer (4MB)
+  sctp_sndbuf: 4194304             # SCTP send buffer (4MB)
+  sctp_max_init_attempts: 5        # SCTP INIT retries
+  sctp_init_timeo_ms: 3000         # SCTP INIT timeout (ms)
+  enable_sctp_auth: false          # Enable SCTP-AUTH (RFC 4895)
+  sctp_auth_key: ""                # SCTP-AUTH shared key (base64)
+  enable_tls: false                # Enable DTLS over SCTP
+  tls_cert: "/etc/ss7-interceptor/tls/sctp.crt"
+  tls_key: "/etc/ss7-interceptor/tls/sctp.key"
+  tls_ca: "/etc/ss7-interceptor/tls/ca.crt"
+  enable_gtt: false                # Enable Global Title Translation
+  gtt_prefix_map:                  # GT prefix -> routing_context mapping
+    "44": 100
+    "49": 101
+    "1": 102
+
+# Interception & OTP Extraction
+interception:
+  watch_msisdns: []                # Empty = watch all MSISDNs
+  watch_gt_prefixes: []            # GT prefixes to filter (e.g., ["44", "49"])
+  otp_regexes:
+    - '(?<!\d)(\d{6})(?!\d)'       # 6-digit codes
+    - '(?<!\d)(\d{4,8})(?!\d)'     # 4-8 digit codes
+    - 'code[:\s]+(\d{4,8})'        # "code: 123456"
+    - 'OTP[:\s]+(\d{4,8})'         # "OTP: 123456"
+    - 'password[:\s]+(\d{4,8})'    # "password: 123456"
+    - 'pin[:\s]+(\d{4,8})'         # "PIN: 1234"
+    - 'verification[:\s]+(\d{4,8})'
+    - 'auth[:\s]+(\d{4,8})'
+  min_score: 25                    # Minimum OTP confidence score
+  store_non_otp: true              # Store messages without OTPs
+  max_sms_length: 1600             # Max concatenated SMS length
+  reassembly_timeout: 300          # SMS reassembly timeout (seconds)
+
+# SMSC Configuration
+smsc:
+  smsc_gt: "1234567890"            # SMSC Global Title
+  local_gt: "1234567890"           # Local GT for outbound
+  remote_gt: ""                    # Remote MSC/VLR GT for MT push
+  local_ssn: 8                     # Local SSN (8=MSC, 6=HLR, 9=SGSN, 20=SMSC)
+  remote_ssn: 8                    # Remote SSN
+
+# Database Configuration (PostgreSQL/TimescaleDB)
+storage:
+  host: "localhost"
+  port: 5432
+  database: "ss7_interceptor"
+  user: "ss7"
+  password: ""                     # Use environment variable STORAGE__PASSWORD
+  min_pool_size: 10                # Minimum connection pool size
+  max_pool_size: 50                # Maximum connection pool size
+  command_timeout: 60.0            # Query timeout (seconds)
+  connect_timeout: 10.0            # Connection timeout (seconds)
+  ssl: "prefer"                    # disable, allow, prefer, require, verify-ca, verify-full
+  ssl_cert: "/etc/ss7-interceptor/tls/postgres.crt"
+  ssl_key: "/etc/ss7-interceptor/tls/postgres.key"
+  ssl_ca: "/etc/ss7-interceptor/tls/ca.crt"
+  read_replicas: []                # Read replica configurations
+    # - host: "replica1"
+    #   port: 5432
+    #   user: "ss7"
+    #   password: ""
+    #   database: "ss7_interceptor"
+  enable_timescaledb: true         # Use TimescaleDB hypertables
+  encryption_key: ""               # pgcrypto encryption key (base64)
+  keep_days: 30                    # Data retention (days)
+  store_raw_hex: true              # Store raw SCCP hex payload
+
+# Correlation & Session Management
+correlation:
+  window: 300                      # Correlation window (seconds)
+  txn_ttl: 120                     # TCAP transaction TTL (seconds)
+  sms_ttl: 300                     # SMS reassembly TTL (seconds)
+  gc_interval: 30                  # Garbage collection interval (seconds)
+
+# Webhook Notifications
+notify:
+  webhook_url: ""                  # Webhook URL for OTP notifications
+  webhook_timeout: 3.0             # Webhook timeout (seconds)
+  webhook_tls_verify: true         # Verify webhook TLS certificate
+  webhook_ca: ""                   # Custom CA for webhook
+  webhook_retry_attempts: 3        # Retry attempts on failure
+  webhook_retry_delay: 1.0         # Delay between retries (seconds)
+
+# Security Configuration
+security:
+  jwt_secret: ""                   # Auto-generated if empty (check logs)
+  jwt_algorithm: "HS256"
+  jwt_expiry_minutes: 60           # Access token expiry
+  jwt_refresh_expiry_days: 7       # Refresh token expiry
+  bcrypt_rounds: 12                # Password hashing rounds
+  api_key_header: "X-API-Key"
+  auth_header: "Authorization"
+  rate_limit_requests: 1000        # Requests per window
+  rate_limit_window_seconds: 60    # Rate limit window
+  audit_log_enabled: true
+  audit_log_path: "/var/log/ss7-interceptor/audit.log"
+
+# Observability
+observability:
+  metrics_enabled: true
+  metrics_port: 9090               # Prometheus metrics port (if separate)
+  metrics_path: "/metrics"         # Metrics endpoint path
+  log_level: "INFO"                # DEBUG, INFO, WARNING, ERROR
+  log_format: "json"               # "json" or "console"
+  log_file: "/var/log/ss7-interceptor/app.log"
+  tracing_enabled: false           # Enable OpenTelemetry tracing
+  tracing_endpoint: ""             # OTLP gRPC endpoint (e.g., "http://jaeger:4317")
+  tracing_sample_rate: 0.1         # Trace sampling rate (0.0-1.0)
+  health_check_interval: 30        # Health check interval (seconds)
+
+# Multi-tenancy (configured per-tenant via API)
+tenants: {}
+  # "tenant1":
+  #   tenant_id: "tenant1"
+  #   name: "Customer One"
+  #   rate_limit: 5000
+  #   quota_messages_per_day: 100000
+  #   allowed_msisdn_prefixes: ["44", "49"]
+  #   webhook_url: "https://customer1.example.com/webhook"

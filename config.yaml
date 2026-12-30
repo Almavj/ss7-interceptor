@@ -1,0 +1,68 @@
+server:
+  api_host: "127.0.0.1"
+  api_port: 8080
+  # Optional API key for /messages,/otps,/search,/stats,/push endpoints.
+  # Leave empty to allow local-only access without a token.
+  api_key: ""
+  raw_tcp_enabled: true     # legacy length-prefixed SCCP-over-TCP listener (lab only)
+  raw_tcp_host: "127.0.0.1"
+  raw_tcp_port: 2905
+
+# ---- SIGTRAN (lab/authorized peer only) ----
+# Disabled by default so a fresh install can run locally without an SCTP peer.
+m3ua:
+  enabled: false
+  peer_ip: "10.0.0.1"        # your STP / SG / gateway
+  peer_port: 2905
+  local_ip: "127.0.0.1"      # bind address; set to the lab interface IP
+  local_port: 2905
+  local_point_code: 12345    # ASSIGNED BY YOUR PROVIDER
+  remote_point_code: 1234    # ASSIGNED BY YOUR PROVIDER
+  routing_context: 100       # set null/omit for PC-only routing
+  network_indicator: 2       # 0=international 1=international-spare 2=national 3=national-spare
+  network_appearance: 2
+  asp_id: "LAB-ASP-01"
+  heartbeat_interval: 5
+  heartbeat_timeout: 15
+  reconnect_delay: 5
+  reconnect_max_delay: 60
+  reconnect_max_attempts: 0   # 0 = retry forever
+  sctp_ostreams: 16
+  sctp_istreams: 16
+  sctp_rcvbuf: 4194304
+  sctp_sndbuf: 4194304
+  traffic_mode: 2            # 2=loadshare (common default), 1=override
+
+interception:
+  watch_msisdns: []                  # empty = watch everything
+  watch_gt_prefixes: []              # e.g. ["44", "49", "1"] on called/calling GT
+  otp_regexes:
+    - '(?<!\d)(\d{6})(?!\d)'
+    - '(?<!\d)(\d{4,8})(?!\d)'
+    - 'code[:\s]+(\d{4,8})'
+    - 'OTP[:\s]+(\d{4,8})'
+    - 'password[:\s]+(\d{4,8})'
+  min_score: 25                      # discard OTP candidates below this
+  store_non_otp: true
+
+smsc:
+  smsc_gt: "1234567890"
+  local_ssn: 8                       # 8 = MSC, 6 = HLR, 9 = SGSN
+  remote_ssn: 8
+  local_gt: "1234567890"
+
+storage:
+  # Relative paths are resolved against the project directory.
+  db_path: "intercept.db"
+  keep_days: 30
+  store_raw_hex: true
+
+correlation:
+  window: 300
+  txn_ttl: 120
+  sms_ttl: 300
+  gc_interval: 30
+
+notify:
+  webhook_url: ""                    # optional POST on OTP capture
+  webhook_timeout: 3

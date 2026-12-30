@@ -1,0 +1,67 @@
+# Example configuration for an AUTHORIZED lab peer only.
+# Copy to config.yaml and fill in the point codes/routing context assigned by
+# the lab STP or signaling gateway operator.
+server:
+  api_host: "127.0.0.1"      # keep loopback unless you add TLS + auth
+  api_port: 8080
+  api_key: "change-me-to-a-long-random-token"
+  raw_tcp_enabled: false
+  raw_tcp_host: "127.0.0.1"
+  raw_tcp_port: 2905
+
+m3ua:
+  enabled: true
+  peer_ip: "192.0.2.10"       # lab STP/SG address (RFC 5737 documentation range)
+  peer_port: 2905
+  local_ip: "192.0.2.20"
+  local_port: 2905
+  local_point_code: 12345     # assigned by the lab operator
+  remote_point_code: 1234     # assigned by the lab operator
+  routing_context: 100
+  network_indicator: 2
+  network_appearance: 2
+  asp_id: "LAB-ASP-01"
+  heartbeat_interval: 5
+  heartbeat_timeout: 15
+  reconnect_delay: 5
+  reconnect_max_delay: 60
+  reconnect_max_attempts: 0   # 0 = retry forever
+  sctp_ostreams: 16
+  sctp_istreams: 16
+  traffic_mode: 2
+  sctp_max_init_attempts: 5
+  sctp_init_timeo_ms: 3000
+
+interception:
+  watch_msisdns: []
+  watch_gt_prefixes: []
+  otp_regexes:
+    - '(?<!\d)(\d{6})(?!\d)'
+    - '(?<!\d)(\d{4,8})(?!\d)'
+    - 'code[:\s]+(\d{4,8})'
+    - 'OTP[:\s]+(\d{4,8})'
+    - 'password[:\s]+(\d{4,8})'
+  min_score: 25
+  store_non_otp: true
+
+smsc:
+  smsc_gt: "1234567890"
+  local_gt: "1234567890"
+  remote_gt: ""              # optional MSC/VLR GT for outbound MT push
+  local_ssn: 8
+  remote_ssn: 8
+
+storage:
+  db_path: "intercept.db"    # relative paths resolve against this directory
+  keep_days: 30
+  store_raw_hex: true
+
+correlation:
+  window: 300
+  txn_ttl: 120
+  sms_ttl: 300
+  gc_interval: 30
+
+notify:
+  webhook_url: ""
+  webhook_timeout: 3

@@ -1,0 +1,322 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ss7-interceptor
+  labels:
+    app: ss7-interceptor
+    environment: production
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ss7-secrets
+  namespace: ss7-interceptor
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: "changeme"
+  JWT_SECRET: "generate-with-openssl-rand-base64-64"
+  STORAGE__ENCRYPTION_KEY: "generate-with-openssl-rand-base64-32"
+  M3UA__SCTP_AUTH_KEY: "base64-encoded-shared-secret"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ss7-config
+  namespace: ss7-interceptor
+data:
+  config.yaml: |
+    server:
+      api_host: "0.0.0.0"
+      api_port: 8080
+      require_api_key: true
+      tls_enabled: true
+      tls_cert: "/etc/ss7-interceptor/tls/server.crt"
+      tls_key: "/etc/ss7-interceptor/tls/server.key"
+      tls_ca: "/etc/ss7-interceptor/tls/ca.crt"
+      mTLS_enabled: true
+    m3ua:
+      enabled: true
+      mode: "client"
+      local_endpoints:
+        - ip: "0.0.0.0"
+          port: 2905
+      remote_endpoints:
+        - ip: "stp.example.com"
+          port: 2905
+      local_point_code: 12345
+      remote_point_code: 1234
+      routing_contexts: [100, 101]
+      network_indicator: 2
+      network_appearance: 2
+      asp_id: "PROD-ASP-01"
+      heartbeat_interval: 5
+      heartbeat_timeout: 15
+      traffic_mode: 2
+      reconnect_delay: 5.0
+      reconnect_max_delay: 60.0
+      sctp_ostreams: 16
+      sctp_istreams: 16
+      enable_sctp_auth: true
+      enable_tls: false
+    storage:
+      host: "postgres"
+      port: 5432
+      database: "ss7_interceptor"
+      user: "ss7"
+      min_pool_size: 10
+      max_pool_size: 50
+      enable_timescaledb: true
+      ssl: "verify-ca"
+      ssl_ca: "/etc/ss7-interceptor/tls/ca.crt"
+    security:
+      jwt_secret: ""
+      jwt_algorithm: "HS256"
+      jwt_expiry_minutes: 60
+      bcrypt_rounds: 12
+      audit_log_enabled: true
+      audit_log_path: "/var/log/ss7-interceptor/audit.log"
+      rate_limit_requests: 1000
+      rate_limit_window_seconds: 60
+    observability:
+      log_level: "INFO"
+      log_format: "json"
+      log_file: "/var/log/ss7-interceptor/app.log"
+      tracing_enabled: true
+      tracing_endpoint: "http://jaeger:4317"
+      tracing_sample_rate: 0.1
+    interception:
+      min_score: 25
+      store_non_otp: true
+    notify:
+      webhook_url: ""
+      webhook_timeout: 3.0
+      webhook_tls_verify: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+  labels:
+    app: ss7-interceptor
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ss7-interceptor
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: ss7-interceptor
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ss7-interceptor
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ss7-interceptor
+          image: ss7-interceptor:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+            - containerPort: 9090
+              name: metrics
+              protocol: TCP
+            - containerPort: 2905
+              name: sctp
+              protocol: SCTP
+          envFrom:
+            - secretRef:
+                name: ss7-secrets
+            - configMapRef:
+                name: ss7-config
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            - name: tls
+              mountPath: /etc/ss7-interceptor/tls
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/ss7-interceptor
+      volumes:
+        - name: config
+          configMap:
+            name: ss7-config
+        - name: tls
+          secret:
+            secretName: ss7-tls
+        - name: logs
+          emptyDir: {}
+      # SCTP requires special capabilities
+      initContainers:
+        - name: enable-sctp
+          image: busybox:latest
+          command: ["sh", "-c", "modprobe sctp || true; sysctl -w net.sctp.enabled=1"]
+          securityContext:
+            privileged: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+  labels:
+    app: ss7-interceptor
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 2905
+      targetPort: 2905
+      protocol: SCTP
+      name: sctp
+  selector:
+    app: ss7-interceptor
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ss7-interceptor-headless
+  namespace: ss7-interceptor
+spec:
+  clusterIP: None
+  ports:
+    - port: 2905
+      protocol: SCTP
+      name: sctp
+  selector:
+    app: ss7-interceptor
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ss7-interceptor.example.com
+      secretName: ss7-interceptor-tls
+  rules:
+    - host: ss7-interceptor.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ss7-interceptor
+                port:
+                  number: 8080
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: ss7-interceptor
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+  namespaceSelector:
+    matchNames:
+      - ss7-interceptor
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "configmaps", "secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ss7-interceptor
+  namespace: ss7-interceptor
+subjects:
+  - kind: ServiceAccount
+    name: ss7-interceptor
+    namespace: ss7-interceptor
+roleRef:
+  kind: Role
+  name: ss7-interceptor
+  apiGroup: rbac.authorization.k8s.io

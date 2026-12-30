@@ -1,0 +1,4 @@
+# Optional split-out of the live SIGTRAN transport dependency.
+# Install the host packages first (libsctp-dev / lksctp-tools-devel) and make
+# sure the kernel module is loaded (`modprobe sctp`).
+pysctp>=0.7.2
